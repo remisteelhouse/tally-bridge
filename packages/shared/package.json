@@ -1,0 +1,6 @@
+{
+  "name": "@tally-bridge/shared", "version": "1.0.0", "private": true, "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "typecheck": "tsc -p ." },
+  "dependencies": { "decimal.js": "^10.6.0", "zod": "^4.6.0" }
+}

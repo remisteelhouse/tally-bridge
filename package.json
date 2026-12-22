@@ -1,0 +1,24 @@
+{
+  "name": "tally-bridge",
+  "private": true,
+  "version": "1.0.0",
+  "engines": { "node": ">=22" },
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "dev": "npm run dev -w @tally-bridge/web",
+    "dev:connector": "npm run dev -w @tally-bridge/connector",
+    "dev:mock-tally": "npm run mock-tally -w @tally-bridge/connector",
+    "build": "npm run build -w @tally-bridge/web && npm run build -w @tally-bridge/connector",
+    "start": "npm run start -w @tally-bridge/web",
+    "db:generate": "npm run db:generate -w @tally-bridge/web",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.28.0",
+    "tsx": "^4.20.0",
+    "typescript": "~5.9.0",
+    "vitest": "^5.1.0"
+  }
+}

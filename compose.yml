@@ -1,0 +1,25 @@
+# A whole server: the app, its database, and HTTPS. Put the settings in .env next to this file (see README).
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://tally:${DB_PASSWORD:?}@db:5432/tally_bridge
+      APP_URL: https://${DOMAIN:?}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    depends_on: { db: { condition: service_healthy } }
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment: { POSTGRES_USER: tally, POSTGRES_PASSWORD: "${DB_PASSWORD:?}", POSTGRES_DB: tally_bridge }
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U tally -d tally_bridge"], interval: 5s, retries: 20 }
+  https:
+    image: caddy:2
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN:?} --to app:3000
+    ports: ["80:80", "443:443"]
+    volumes: [caddy:/data]
+volumes: { db: {}, caddy: {} }

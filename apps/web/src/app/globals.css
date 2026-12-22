@@ -1,0 +1,21 @@
+@import "tailwindcss";
+@import "@fontsource-variable/ibm-plex-sans";
+@theme {
+  --font-sans: "IBM Plex Sans Variable", system-ui, sans-serif;
+  --color-ink: #17233a; --color-mute: #55637c; --color-line: #d3dbe7; --color-field: #a5b2c6;
+  --color-navy: #1f3a5f; --color-navy-deep: #152a47; --color-wash: #e8eef6; --color-page: #f4f7fb;
+  --color-good: #146c3c; --color-good-bg: #e2f3e9; --color-warn: #8a5300; --color-warn-bg: #fdf0d8; --color-bad: #b3261e; --color-bad-bg: #fce9e7;
+}
+@layer base {
+  html { font-family: var(--font-sans); color: var(--color-ink); background: var(--color-page); font-size: 15px; }
+  button:not(:disabled), [role="option"], summary { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--color-navy); outline-offset: 1px; }
+  table { font-variant-numeric: tabular-nums; }
+}
+@layer components {
+  .card { @apply relative rounded-md border border-line bg-white; }
+  .input { @apply w-full rounded border border-field bg-white px-2.5 py-1.5 disabled:border-line disabled:bg-page disabled:text-mute; }
+  .th { @apply bg-wash px-3 py-2 text-left font-semibold text-navy whitespace-nowrap; }
+  .td { @apply border-t border-line px-3 py-2.5 align-top; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

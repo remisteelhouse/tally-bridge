@@ -1,0 +1,12 @@
+{
+  "name": "@tally-bridge/connector", "version": "1.0.0", "private": true, "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "mock-tally": "tsx test/mock-tally.ts",
+    "build": "node build.mjs",
+    "start": "node dist/connector.cjs",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": { "@tally-bridge/shared": "*", "express": "^5.2.0", "fast-xml-parser": "^5.10.0", "ws": "^8.20.0", "zod": "^4.6.0" },
+  "devDependencies": { "@types/express": "^5.0.0", "@types/ws": "^8.18.0" }
+}

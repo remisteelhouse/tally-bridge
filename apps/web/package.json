@@ -1,0 +1,18 @@
+{
+  "name": "@tally-bridge/web", "version": "1.0.0", "private": true, "type": "module",
+  "scripts": {
+    "dev": "tsx watch --include 'src/server/**' --exclude '.next/**' src/server/index.ts",
+    "build": "next build && node build-server.mjs",
+    "start": "NODE_ENV=production node dist/server.mjs",
+    "db:generate": "drizzle-kit generate",
+    "typecheck": "next typegen && tsc -p ."
+  },
+  "dependencies": {
+    "@fontsource-variable/ibm-plex-sans": "^5.3.0", "@tally-bridge/shared": "*", "drizzle-orm": "^0.45.0", "next": "^16.5.0", "pg": "^8.20.0",
+    "react": "^19.3.0", "react-dom": "^19.3.0", "swr": "^2.3.0", "unpdf": "^3.1.0", "ws": "^8.20.0", "zod": "^4.6.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.0", "@types/pg": "^8.15.0", "@types/react": "^19.2.0", "@types/react-dom": "^19.2.0", "@types/ws": "^8.18.0",
+    "drizzle-kit": "^0.31.0", "tailwindcss": "^4.3.0"
+  }
+}
