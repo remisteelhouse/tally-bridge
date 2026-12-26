@@ -6,10 +6,22 @@ import { Journal } from "./journal";
 import { log } from "./log";
 import { BridgeError, TallyClient } from "./tally/client";
 import { createMaster, readMasters } from "./tally/masters";
+import { PiStore } from "./pis";
 import { postVoucher } from "./tally/voucher";
 
 const STATUS_EVERY = 15_000;
 const SILENCE_LIMIT = 60_000;
+
+type Link = { state: "unconfigured" | "connecting" | "online" | "offline"; detail: string };
+
+/** Network errors in words an office can act on. */
+function explain(e: NodeJS.ErrnoException): string {
+  const code = e.code ?? "";
+  if (code === "ENOTFOUND" || code === "EAI_AGAIN") return "The web app address wasn't found. Check the internet connection and the address in Settings.";
+  if (/CERT|SSL|TLS|SIGNATURE|ALTNAME/.test(code)) return `The web app's security certificate wasn't accepted (${code}).`;
+  if (["ECONNREFUSED", "ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH", "ECONNRESET"].includes(code) || /timed out/.test(e.message)) return "The web app isn't answering. Trying again.";
+  return `The web app can't be reached: ${e.message}`;
+}
 
 /** Keeps the connection to the web app and runs its jobs against Tally, one at a time. */
 export class Bridge {
@@ -23,10 +35,16 @@ export class Bridge {
   private running = new Set<string>();
   private stopped = false;
   status: ConnectorStatus = { tallyReachable: false, companies: [], error: null };
-  link: { state: "unconfigured" | "connecting" | "online" | "offline"; detail: string } = { state: "unconfigured", detail: "" };
+  private current: Link = { state: "unconfigured", detail: "" };
+  get link() { return this.current; }
+  private set link(l: Link) { this.current = l; this.onChange(); }
+  /** Something the window shows is different now. */
+  onChange: () => void = () => undefined;
+  readonly pis: PiStore;
 
   constructor(private config: ConfigStore, private journal: Journal) {
     this.tally = new TallyClient(() => ({ host: config.value.tallyHost, port: config.value.tallyPort }));
+    this.pis = new PiStore(config.dir, journal);
   }
 
   start() {
@@ -53,6 +71,7 @@ export class Bridge {
     if (JSON.stringify(this.status) !== was) {
       log.info(this.status.tallyReachable ? `Tally is reachable. Open companies: ${this.status.companies.map((c) => c.name).join(", ") || "none"}` : this.status.error ?? "Tally is not reachable");
       this.send({ t: "status", status: this.status });
+      this.onChange();
     }
     return this.status;
   }
@@ -75,11 +94,11 @@ export class Bridge {
     // Networks drop idle connections silently: without a ping for a minute, start over.
     const alive = () => { clearTimeout(this.watchdog); this.watchdog = setTimeout(() => ws.terminate(), SILENCE_LIMIT); };
     let reason = "";
-    ws.on("open", () => { alive(); this.send({ t: "hello", protocol: PROTOCOL_VERSION, instanceId, version: VERSION, hostname: hostname() }); });
+    ws.on("open", () => { alive(); this.send({ t: "hello", protocol: PROTOCOL_VERSION, instanceId, version: VERSION, hostname: hostname(), features: ["pis"] }); });
     ws.on("ping", alive);
     ws.on("message", (raw) => { alive(); this.receive(raw.toString()); });
     ws.on("unexpected-response", (_req, res) => { reason = res.statusCode === 401 ? "The web app refused this token. Create a new one in Connectors." : `The web app answered ${res.statusCode}.`; ws.terminate(); });
-    ws.on("error", (e) => { reason ||= e.message; });
+    ws.on("error", (e: NodeJS.ErrnoException) => { reason ||= explain(e); });
     ws.on("close", (code) => {
       if (this.ws !== ws) return;
       clearTimeout(this.watchdog);
@@ -112,6 +131,7 @@ export class Bridge {
       this.send({ t: "status", status: this.status });
       for (const m of this.journal.unsent()) this.send(m);
     } else if (msg.t === "ack") this.journal.acknowledge(msg.jobId);
+    else if (msg.t === "pis") { this.pis.save(msg.list); this.onChange(); }
     else if (!this.running.has(msg.id)) {
       this.running.add(msg.id);
       this.queue = this.queue.then(() => this.run(msg.id, msg.job)).finally(() => this.running.delete(msg.id));
@@ -132,6 +152,7 @@ export class Bridge {
     // A voucher's outcome is kept until the web app confirms it has it. Master lists are simply read again.
     if (job.type === "post_voucher") this.journal.keepUnsent(id, reply);
     this.send(reply);
+    this.onChange();
   }
 
   private async execute(job: Job): Promise<unknown> {

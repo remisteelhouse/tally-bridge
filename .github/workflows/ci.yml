@@ -19,5 +19,19 @@ jobs:
       - run: npm test
         env: { TEST_DATABASE_URL: "postgres://postgres:test@localhost:5432/postgres" }
       - run: npm run build
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run installer -w @tally-bridge/connector
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
+      - run: npx tsx apps/connector/test/smoke.ts
       - uses: actions/upload-artifact@v4
-        with: { name: connector, path: apps/connector/dist }
+        if: always()
+        with: { name: smoke-test, path: smoke, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        with: { name: TallyBridge-Setup, path: apps/connector/dist/installer/TallyBridge-Setup.exe, if-no-files-found: error }

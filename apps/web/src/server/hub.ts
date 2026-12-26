@@ -1,6 +1,6 @@
 import { connectors, db } from "@/db";
 import { sha256 } from "@/lib/auth";
-import { refreshOpenInvoices } from "@/lib/invoices";
+import { refreshOpenInvoices, trackedPis } from "@/lib/invoices";
 import { claimNext, failJob, finishJob, requeueSent, sweep } from "@/lib/jobs";
 import { clientMessageSchema, CLOSE, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, type ServerMessage } from "@tally-bridge/shared";
 import { and, eq, isNull } from "drizzle-orm";
@@ -8,7 +8,7 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
 
-type Live = { ws: WebSocket; id: string; name: string; instanceId: string | null; busy: boolean; alive: boolean; ready: boolean };
+type Live = { ws: WebSocket; id: string; name: string; instanceId: string | null; busy: boolean; alive: boolean; ready: boolean; /** The PI list last sent, or null when this connector doesn't show one. */ pis: string | null };
 const say = (level: string, msg: string, extra?: object) => console.log(JSON.stringify({ level, msg, ...extra }));
 
 /** The server end of the connector link. Connectors dial out to here, so the Tally computer needs no open ports. */
@@ -21,6 +21,7 @@ export class Hub {
   start() {
     const every = (ms: number, fn: () => Promise<void>) => { let on = false; this.timers.push(setInterval(() => { if (on) return; on = true; fn().catch((e) => say("error", "Hub task failed", { error: String(e) })).finally(() => { on = false; }); }, ms)); };
     every(1000, async () => { await Promise.all([...this.live.values()].map((c) => this.pump(c))); });
+    every(3000, async () => { await Promise.all([...this.live.values()].map((c) => this.sharePis(c))); });
     every(20_000, async () => this.heartbeat());
     every(30_000, sweep);
   }
@@ -39,7 +40,7 @@ export class Hub {
   }
 
   private accept(ws: WebSocket, id: string, name: string) {
-    const c: Live = { ws, id, name, instanceId: null, busy: false, alive: true, ready: false };
+    const c: Live = { ws, id, name, instanceId: null, busy: false, alive: true, ready: false, pis: null };
     // Messages are handled strictly in order.
     let chain = Promise.resolve();
     const hello = setTimeout(() => ws.close(CLOSE.BAD_VERSION), 15_000);
@@ -69,6 +70,7 @@ export class Hub {
       await requeueSent(c.id);
       this.send(c, { t: "welcome", connectorName: c.name });
       c.ready = true;
+      if (m.features?.includes("pis")) { c.pis = ""; await this.sharePis(c); }
       say("info", "Connector connected", { name: c.name, hostname: m.hostname });
     } else if (this.live.get(c.id) !== c) return;
     else if (m.t === "status") await db.update(connectors).set({ status: m.status, lastSeenAt: new Date() }).where(eq(connectors.id, c.id));
@@ -86,8 +88,18 @@ export class Hub {
         if (companyId) await refreshOpenInvoices(companyId);
       }
       this.send(c, { t: "ack", jobId: m.jobId });
+      await this.sharePis(c);
       await this.pump(c);
     }
+  }
+
+  /** Sends the pending and resolved PIs when something about them changed. */
+  private async sharePis(c: Live) {
+    if (c.pis === null || !c.ready || c.ws.readyState !== c.ws.OPEN) return;
+    const list = await trackedPis(c.id), text = JSON.stringify(list);
+    if (text === c.pis) return;
+    c.pis = text;
+    this.send(c, { t: "pis", list });
   }
 
   private async pump(c: Live) {

@@ -1,7 +1,7 @@
 import type { ClientMessage, VoucherResult } from "@tally-bridge/shared";
-import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { DATA_DIR, writeAtomic } from "./config";
+import { DATA_DIR, readJson, writeAtomic } from "./config";
 
 type Posting = { startedAt: number; /** Vouchers with this reference that were there before us. */ preexisting: string[]; done?: VoucherResult };
 type State = { postings: Record<string, Posting>; unsent: Record<string, ClientMessage> };
@@ -17,10 +17,7 @@ export class Journal {
   constructor(dir = DATA_DIR) {
     mkdirSync(dir, { recursive: true });
     this.file = join(dir, "journal.json");
-    if (existsSync(this.file)) {
-      try { this.state = { ...this.state, ...JSON.parse(readFileSync(this.file, "utf8")) }; }
-      catch { renameSync(this.file, `${this.file}.corrupt-${Date.now()}`); }
-    }
+    this.state = { ...this.state, ...(readJson(this.file) as Partial<State> | null) };
     for (const [k, p] of Object.entries(this.state.postings)) if (Date.now() - p.startedAt > KEEP_MS) delete this.state.postings[k];
   }
   private save() { writeAtomic(this.file, JSON.stringify(this.state)); }

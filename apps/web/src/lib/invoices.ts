@@ -1,6 +1,6 @@
 import { companies, connectors, db, invoiceFiles, invoices, jobs, masters, memories, type Tx } from "@/db";
-import { emptyMapping, type InvoiceData, type Mapping, type Master } from "@tally-bridge/shared";
-import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { emptyMapping, PI_LIMIT, type PiList, type TrackedPi, type InvoiceData, type Mapping, type Master } from "@tally-bridge/shared";
+import { and, count, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import type { SessionUser } from "./auth";
 import { sha256 } from "./auth";
 import { readInvoice, type Reading } from "./extract";
@@ -74,6 +74,23 @@ export async function uploadInvoice(file: File, user: SessionUser): Promise<{ id
     if (other) return { id: other.id, existing: true };
     throw e;
   }
+}
+
+const PENDING = ["needs_review", "ready", "posting", "failed"] as const;
+/** What the connector's window shows: PIs of its companies, and those nobody has given a company yet. */
+export async function trackedPis(connectorId: string): Promise<PiList> {
+  const mine = or(eq(companies.connectorId, connectorId), isNull(invoices.companyId));
+  const pending = and(mine, inArray(invoices.status, [...PENDING])), resolved = and(eq(companies.connectorId, connectorId), eq(invoices.status, "posted"));
+  const rows = (where: typeof mine, order: typeof invoices.createdAt | typeof invoices.postedAt) => db.select({ i: {
+    id: invoices.id, postRevision: invoices.postRevision, piNumber: invoices.piNumber, fileName: invoices.fileName, buyerName: invoices.buyerName, invoiceDate: invoices.invoiceDate,
+    grandTotal: invoices.grandTotal, status: invoices.status, postError: invoices.postError, tally: invoices.tally, postedAt: invoices.postedAt }, company: companies.name })
+    .from(invoices).leftJoin(companies, eq(companies.id, invoices.companyId)).where(where).orderBy(desc(order), desc(invoices.id)).limit(PI_LIMIT);
+  const total = async (where: typeof mine) => (await db.select({ n: count() }).from(invoices).leftJoin(companies, eq(companies.id, invoices.companyId)).where(where))[0]!.n;
+  const show = ({ i, company }: Awaited<ReturnType<typeof rows>>[number]): TrackedPi => ({
+    id: i.id, key: postKey(i), piNumber: i.piNumber, fileName: i.fileName, buyer: i.buyerName, company, date: i.invoiceDate, total: i.grandTotal, status: i.status as TrackedPi["status"],
+    problem: i.status === "failed" ? i.postError?.message ?? null : null, voucherNumber: i.tally?.voucherNumber || null, optional: i.tally?.optional ?? false, postedAt: i.postedAt?.toISOString() ?? null });
+  const [p, r, pendingCount, resolvedCount] = await Promise.all([rows(pending, invoices.createdAt), rows(resolved, invoices.postedAt), total(pending), total(resolved)]);
+  return { pending: p.map(show), resolved: r.map(show), pendingCount, resolvedCount };
 }
 
 export async function getInvoice(id: string): Promise<Row> {

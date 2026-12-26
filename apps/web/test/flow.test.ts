@@ -159,6 +159,30 @@ describe.skipIf(!url)("from PDF to Tally", () => {
     await post(second); await until(second, "posted");
     expect(books).toHaveLength(before + 1);
   });
+  it("shows the connector which PIs are pending and which are resolved", async () => {
+    const find = (id: string) => { const v = bridge.pis.view(); return [v.pending.find((p) => p.id === id)?.status, v.resolved.find((p) => p.id === id)?.voucherNumber]; };
+    const seen = (id: string, want: unknown[]) => vi.waitFor(() => expect(find(id)).toEqual(want), { timeout: 8000, interval: 50 });
+    const id = (await lib.uploadInvoice(pdf("igst", ["copy", "8"]), user)).id;
+    await seen(id, ["ready", undefined]);
+    await rename(id, "ASC/PI/2026-27/107");
+    const party = tally.company().ledgers.pop()!;
+    await post(id); await seen(id, ["failed", undefined]);
+    expect(bridge.pis.view().pending.find((p) => p.id === id)).toMatchObject({ piNumber: "ASC/PI/2026-27/107", company: "Acme Steel Centre", problem: expect.stringContaining(party.name) });
+    tally.company().ledgers.push(party);
+    await post(id); await until(id, "posted");
+    await seen(id, [undefined, (await lib.getInvoice(id)).tally!.voucherNumber]);
+    await lib.reopenInvoice(id, user); await seen(id, ["ready", undefined].map((s) => s && expect.stringMatching(/needs_review|ready/)));
+    await lib.discardInvoice(id, user); await seen(id, [undefined, undefined]);
+    // One nobody has given a company yet is pending too; other computers' PIs are not shown.
+    await lib.reopenInvoice(second, user);
+    await db.update(invoices).set({ companyId: null, status: "needs_review" }).where(eq(invoices.id, second));
+    await seen(second, ["needs_review", undefined]);
+    expect(bridge.pis.view().pending.find((p) => p.id === second)!.company).toBeNull();
+    const [other] = await db.insert(connectors).values({ name: "Other", tokenHash: "x" }).returning();
+    expect(await lib.trackedPis(other!.id)).toMatchObject({ pendingCount: 1, resolvedCount: 0 });
+    const v = bridge.pis.view();
+    expect([v.pendingCount, v.resolvedCount]).toEqual([v.pending.length, v.resolved.length]);
+  });
   it("keeps the old lists when Tally answers with nothing", async () => {
     const groups = tally.company().groups; tally.company().groups = [];
     const count = (await db.select().from(masters)).length;

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'">
+<title>TallyBridge</title>
+<link rel="stylesheet" href="window.css">
+</head>
+<body>
+<header>
+  <div class="link"><span>Web app</span><strong id="web">Checking</strong></div>
+  <div class="link"><span>Tally</span><strong id="tally">Checking</strong></div>
+  <button id="open-web" class="quiet" hidden>Open web app</button>
+</header>
+<nav role="tablist" aria-label="Sections">
+  <button role="tab" id="tab-pending" aria-controls="list">Pending <b id="n-pending"></b></button>
+  <button role="tab" id="tab-resolved" aria-controls="list">Resolved <b id="n-resolved"></b></button>
+  <button role="tab" id="tab-activity" aria-controls="activity">Activity</button>
+  <button role="tab" id="tab-settings" aria-controls="settings">Settings</button>
+</nav>
+<main>
+  <section id="list" role="tabpanel" hidden>
+    <div class="filters">
+      <p id="note" role="status"></p>
+      <select id="company" aria-label="Company"></select>
+      <input id="search" type="search" aria-label="Search" placeholder="PI number or buyer">
+    </div>
+    <div class="table"><table>
+      <thead><tr><th>PI number</th><th>Buyer</th><th>Company</th><th id="date-head">Date</th><th class="num">Total</th><th>Status</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table><p id="empty" hidden></p></div>
+  </section>
+  <section id="activity" role="tabpanel" aria-labelledby="tab-activity" hidden>
+    <ol id="log"></ol>
+    <button id="logs" class="quiet">Open log folder</button>
+  </section>
+  <section id="settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+    <form id="form">
+      <label for="server">Web app address</label><input id="server" placeholder="https://" required>
+      <label for="token">Connector token</label><input id="token" type="password" autocomplete="off">
+      <p class="hint">Create one in the web app under Connectors.</p>
+      <div class="pair">
+        <div><label for="host">Tally computer</label><input id="host" required></div>
+        <div><label for="port">Tally port</label><input id="port" inputmode="numeric" required></div>
+      </div>
+      <p class="hint">Leave these as they are when Tally runs on this computer.</p>
+      <label class="check"><input id="autostart" type="checkbox"> Open TallyBridge when Windows starts</label>
+      <div class="actions"><button id="save">Save and connect</button><span id="msg" role="status"></span></div>
+    </form>
+    <p class="hint" id="version"></p>
+  </section>
+</main>
+<script type="module" src="window.js"></script>
+</body>
+</html>

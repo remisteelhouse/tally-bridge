@@ -52,8 +52,25 @@ export const connectorStatusSchema = z.object({
 });
 export type ConnectorStatus = z.infer<typeof connectorStatusSchema>;
 
+/** One proforma invoice as the connector's window lists it. */
+export const trackedPiSchema = z.object({
+  id: z.string(),
+  /** The voucher key it is or would be posted under, to compare with the connector's own record. */
+  key: z.string(),
+  piNumber: z.string(), fileName: z.string(), buyer: z.string(), company: z.string().nullable(), date: z.string(), total: z.string(),
+  status: z.enum(["needs_review", "ready", "posting", "failed", "posted"]),
+  problem: z.string().nullable(), voucherNumber: z.string().nullable(), optional: z.boolean(), postedAt: z.string().nullable(),
+});
+export type TrackedPi = z.infer<typeof trackedPiSchema>;
+/** Pending: not in Tally yet. Resolved: Tally has the voucher. The lists hold the newest PI_LIMIT; the counts are complete. */
+export const piListSchema = z.object({ pending: z.array(trackedPiSchema), resolved: z.array(trackedPiSchema), pendingCount: z.number(), resolvedCount: z.number() });
+export type PiList = z.infer<typeof piListSchema>;
+export const PI_LIMIT = 1000;
+
 export const clientMessageSchema = z.discriminatedUnion("t", [
-  z.object({ t: z.literal("hello"), protocol: z.number(), instanceId: z.string().min(1).max(100), version: z.string().max(40), hostname: z.string().max(200) }),
+  z.object({ t: z.literal("hello"), protocol: z.number(), instanceId: z.string().min(1).max(100), version: z.string().max(40), hostname: z.string().max(200),
+    /** What this connector understands beyond the basics, so older ones aren't sent messages they don't know. */
+    features: z.array(z.string()).optional() }),
   z.object({ t: z.literal("status"), status: connectorStatusSchema }),
   z.object({ t: z.literal("result"), jobId: z.string(), ok: z.literal(true), result: z.unknown() }),
   z.object({ t: z.literal("error"), jobId: z.string(), error: jobErrorSchema }),
@@ -63,6 +80,7 @@ export type ClientMessage = z.infer<typeof clientMessageSchema>;
 export const serverMessageSchema = z.discriminatedUnion("t", [
   z.object({ t: z.literal("welcome"), connectorName: z.string() }),
   z.object({ t: z.literal("job"), id: z.string(), job: jobSchema }),
+  z.object({ t: z.literal("pis"), list: piListSchema }),
   z.object({ t: z.literal("ack"), jobId: z.string() }),
 ]);
 export type ServerMessage = z.infer<typeof serverMessageSchema>;

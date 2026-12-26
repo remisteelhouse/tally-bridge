@@ -1,12 +1,24 @@
 {
-  "name": "@tally-bridge/connector", "version": "1.0.0", "private": true, "type": "module",
+  "name": "@tally-bridge/connector",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
+    "dev": "node build.mjs && electron dist/app",
     "mock-tally": "tsx test/mock-tally.ts",
     "build": "node build.mjs",
-    "start": "node dist/connector.cjs",
+    "installer": "node build.mjs && electron-builder --win",
     "typecheck": "tsc -p ."
   },
-  "dependencies": { "@tally-bridge/shared": "*", "express": "^5.2.0", "fast-xml-parser": "^5.10.0", "ws": "^8.20.0", "zod": "^4.6.0" },
-  "devDependencies": { "@types/express": "^5.0.0", "@types/ws": "^8.18.0" }
+  "dependencies": {
+    "@tally-bridge/shared": "*",
+    "fast-xml-parser": "^5.10.0",
+    "ws": "^8.20.0",
+    "zod": "^4.6.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.0",
+    "electron": "45.8.2",
+    "electron-builder": "^26.18.0"
+  }
 }
