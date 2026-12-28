@@ -69,11 +69,13 @@ try {
   const processes = () => [JSON.parse(ps("ConvertTo-Json -Compress @(Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'TallyBridge*' } | Select-Object ProcessId, ExecutablePath, CommandLine)")) as { ProcessId: number; ExecutablePath: string | null; CommandLine: string | null }[]].flat();
   const apps = () => processes().filter((p) => /\\app\\TallyBridge\.exe$/i.test(p.ExecutablePath ?? "") && !p.CommandLine?.includes("--type="));
   const first = apps().map((p) => p.ProcessId);
+  // Each launch must unpack to its own folder: electron-builder needs "unpackDirName": true for that, whatever its documentation says.
   start(process.env); await wait(20_000);
   for (let i = 0; i < 20 && apps().length !== 1; i++) await wait(1000);
   const now = apps().map((p) => p.ProcessId);
   if (first.length !== 1 || String(now) !== String(first)) console.error(first, JSON.stringify(processes(), null, 1));
   check(first.length === 1 && String(now) === String(first), "a second click doesn't start a second copy");
+  check(processes().filter((p) => p.ExecutablePath?.toLowerCase() === exe.toLowerCase()).length === 1, "the second click leaves nothing waiting");
   // Killed mid-life, as by a power cut; then opened with nothing but its own saved settings.
   ps("Stop-Process -Name TallyBridge -Force"); await wait(1000);
   const before = seen.length; start(process.env);

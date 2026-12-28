@@ -32,7 +32,7 @@
     "icon": "assets/icon.png"
   },
   "portable": {
-    "unpackDirName": false,
+    "unpackDirName": true,
     "splashImage": "assets/splash.bmp",
     "artifactName": "TallyBridge.${ext}"
   }
