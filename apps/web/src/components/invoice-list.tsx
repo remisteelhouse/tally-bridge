@@ -6,12 +6,13 @@ import { formatINR } from "@tally-bridge/shared";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useDeferredValue, useRef, useState } from "react";
+import { DeleteInvoice } from "./delete-invoice";
 import { Button, day, Loading, Notice, PageTitle, StatusBadge } from "./ui";
 
 type Upload = { name: string; state: "waiting" | "reading" | "done" | "same" | "error"; message?: string; id?: string };
 const TABS: [string, string, string | null][] = [["all", "All", null], ["open", "Needs review", "needs_review"], ["ready", "Ready", "ready"], ["posting", "Sending", "posting"], ["failed", "Failed", "failed"], ["posted", "In Tally", "posted"], ["discarded", "Discarded", "discarded"]];
 
-export function InvoiceListView({ canEdit }: { canEdit: boolean }) {
+export function InvoiceListView({ canEdit, admin }: { canEdit: boolean; admin: boolean }) {
   const router = useRouter();
   const [tab, setTab] = useState("all"), [company, setCompany] = useState(""), [q, setQ] = useState(""), [page, setPage] = useState(1);
   const query = useDeferredValue(q);
@@ -19,6 +20,7 @@ export function InvoiceListView({ canEdit }: { canEdit: boolean }) {
   const { data: companies } = useApi<CompanyRow[]>("/api/companies");
   const [uploads, setUploads] = useState<Upload[]>([]), [over, setOver] = useState(false), [problem, setProblem] = useState("");
   const [sending, setSending] = useState<Set<string>>(new Set());
+  const [doomed, setDoomed] = useState<InvoiceList["rows"][number] | null>(null);
   const input = useRef<HTMLInputElement>(null);
 
   const upload = async (files: File[]) => {
@@ -71,8 +73,10 @@ export function InvoiceListView({ canEdit }: { canEdit: boolean }) {
           <td className="td">{r.buyerName || <span className="text-mute">Unknown</span>}</td><td className="td">{r.companyName ?? <span className="text-warn">Not chosen</span>}</td><td className="td whitespace-nowrap">{day(r.invoiceDate)}</td>
           <td className="td text-right whitespace-nowrap">{formatINR(r.grandTotal)}</td>
           <td className="td max-w-72"><StatusBadge status={r.status} />{r.status === "posted" && r.tally?.voucherNumber && <span className="ml-2 text-sm text-mute">No. {r.tally.voucherNumber}</span>}{r.status === "failed" && <p className="mt-1 line-clamp-2 text-sm text-bad">{r.postError?.message}</p>}</td>
-          <td className="td text-right">{r.status === "ready" && canEdit ? <Button small look="primary" disabled={sending.has(r.id)} onClick={() => post(r)}>Post to Tally</Button> : <Link href={`/invoices/${r.id}`} className="font-semibold text-navy hover:underline">{r.status === "needs_review" ? "Review" : "Open"}</Link>}</td>
+          <td className="td text-right"><div className="flex items-center justify-end gap-3">{r.status === "ready" && canEdit ? <Button small look="primary" disabled={sending.has(r.id)} onClick={() => post(r)}>Post to Tally</Button> : <Link href={`/invoices/${r.id}`} className="font-semibold text-navy hover:underline">{r.status === "needs_review" ? "Review" : "Open"}</Link>}
+            {(r.status === "posted" ? admin : canEdit && r.status !== "posting") && <Button small look="danger" aria-label={`Delete ${r.piNumber || r.fileName}`} onClick={() => setDoomed(r)}>Delete</Button>}</div></td>
         </tr>)}</tbody></table></div>}
+    {doomed && <DeleteInvoice invoice={doomed} onClose={() => setDoomed(null)} onDone={() => { setDoomed(null); void mutate(); }} />}
     {data && (page > 1 || data.more) && <div className="mt-3 flex items-center justify-end gap-2"><Button small disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button><span className="text-mute">Page {page}</span><Button small disabled={!data.more} onClick={() => setPage(page + 1)}>Next</Button></div>}
   </>;
 }

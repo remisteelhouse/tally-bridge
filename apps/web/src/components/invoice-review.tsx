@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { CreateMaster, type CreateTarget } from "./create-master";
+import { DeleteInvoice } from "./delete-invoice";
 import { History } from "./history";
 import { PdfView } from "./pdf-view";
 import { Picker } from "./picker";
@@ -25,12 +26,12 @@ function Cell({ value, onCommit, number, label, disabled, id, type = "text", are
   return area ? <textarea rows={2} {...props} /> : <input type={type} {...props} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") setDraft(null); }} />;
 }
 
-export function InvoiceReview({ id, canEdit, ai }: { id: string; canEdit: boolean; ai: boolean }) {
+export function InvoiceReview({ id, canEdit, admin, ai }: { id: string; canEdit: boolean; admin: boolean; ai: boolean }) {
   const router = useRouter();
   const { data: d, error, mutate } = useApi<InvoiceDetail>(`/api/invoices/${id}`, { refreshInterval: (x) => (x?.status === "posting" ? 1500 : 0) });
   const { data: companies } = useApi<CompanyRow[]>("/api/companies", { refreshInterval: 10_000 });
   const [busy, setBusy] = useState(""), [problem, setProblem] = useState<ApiError | null>(null);
-  const [ask, setAsk] = useState<"guesses" | "duplicate" | "discard" | "reopen" | null>(null);
+  const [ask, setAsk] = useState<"guesses" | "duplicate" | "delete" | "reopen" | null>(null);
   const [create, setCreate] = useState<CreateTarget | null>(null);
   const [showPdf, setShowPdf] = useState(true);
   // Edits are saved one after another, each on top of the version the last one produced.
@@ -46,6 +47,7 @@ export function InvoiceReview({ id, canEdit, ai }: { id: string; canEdit: boolea
   const locked = !canEdit || !open || !!busy;
   const row = companies?.find((c) => c.id === d.companyId);
 
+  // Edits run later, one after another: read what was chosen first, because React has put the old value back in the field by then.
   type Patch = { data?: InvoiceData; mapping?: Mapping; companyId?: string };
   const save = (make: (now: InvoiceDetail) => Patch) => {
     setProblem(null); setSaving((n) => n + 1);
@@ -96,7 +98,7 @@ export function InvoiceReview({ id, canEdit, ai }: { id: string; canEdit: boolea
       <div className="ml-auto flex flex-wrap gap-2">
         <Button small look="quiet" onClick={() => setShowPdf(!showPdf)} aria-pressed={showPdf}>{showPdf ? "Hide PDF" : "Show PDF"}</Button>
         {canEdit && open && ai && <Button small look="quiet" disabled={!!busy} onClick={() => act("reread", () => api(`/api/invoices/${id}/reread`, { json: { version: latest.current!.version } }))}>{busy === "reread" ? "Reading" : "Read again with AI"}</Button>}
-        {canEdit && open && <Button small look="quiet" disabled={!!busy} onClick={() => setAsk("discard")}>Discard</Button>}
+        {(d.status === "posted" ? admin : canEdit && d.status !== "posting") && <Button small look="danger" disabled={!!busy} onClick={() => setAsk("delete")}>Delete</Button>}
       </div>
     </div>
 
@@ -117,7 +119,7 @@ export function InvoiceReview({ id, canEdit, ai }: { id: string; canEdit: boolea
     <div className={`grid grid-cols-1 items-start gap-5 ${showPdf ? "xl:grid-cols-[minmax(0,1fr)_minmax(360px,36%)]" : ""}`}>
       <div className="grid min-w-0 grid-cols-1 gap-5">
         <section className="card grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Invoice details">
-          <Field label="Our company">{(f) => <><select id={f} className="input" disabled={locked} value={companyId ?? ""} onChange={(e) => save(() => ({ companyId: e.target.value }))}><option value="" disabled>Choose</option>{companies?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select><Issues path="company" /></>}</Field>
+          <Field label="Our company">{(f) => <><select id={f} className="input" disabled={locked} value={companyId ?? ""} onChange={(e) => { const companyId = e.target.value; save(() => ({ companyId })); }}><option value="" disabled>Choose</option>{companies?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select><Issues path="company" /></>}</Field>
           <Field label="PI number">{(f) => <><Cell id={f} disabled={locked} value={inv.piNumber} onCommit={(v) => edit((x) => ({ ...x, piNumber: v }))} /><Issues path="piNumber" /></>}</Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="PI date">{(f) => <><Cell id={f} type="date" disabled={locked} value={inv.date} onCommit={(v) => edit((x) => ({ ...x, date: v }))} /><Issues path="date" /></>}</Field>
@@ -125,7 +127,7 @@ export function InvoiceReview({ id, canEdit, ai }: { id: string; canEdit: boolea
           </div>
           <Field label="Buyer on the invoice">{(f) => <><Cell id={f} disabled={locked} value={inv.buyer.name} onCommit={(v) => edit((x) => ({ ...x, buyer: { ...x.buyer, name: v } }))} /><Issues path="buyer.name" /></>}</Field>
           <Field label="Buyer GSTIN">{(f) => <><Cell id={f} disabled={locked} value={inv.buyer.gstin} onCommit={(v) => edit((x) => ({ ...x, buyer: { ...x.buyer, gstin: v.toUpperCase().replace(/\s/g, "") } }))} /><Issues path="buyer.gstin" /></>}</Field>
-          <Field label="Place of supply">{(f) => <><select id={f} className="input" disabled={locked} value={inv.placeOfSupply} onChange={(e) => edit((x) => ({ ...x, placeOfSupply: e.target.value }))}><option value="">Choose</option>{Object.entries(STATES).map(([c, n]) => <option key={c} value={c}>{n} ({c})</option>)}</select><Issues path="placeOfSupply" /></>}</Field>
+          <Field label="Place of supply">{(f) => <><select id={f} className="input" disabled={locked} value={inv.placeOfSupply} onChange={(e) => { const placeOfSupply = e.target.value; edit((x) => ({ ...x, placeOfSupply })); }}><option value="">Choose</option>{Object.entries(STATES).map(([c, n]) => <option key={c} value={c}>{n} ({c})</option>)}</select><Issues path="placeOfSupply" /></>}</Field>
           <Field label="Buyer address">{(f) => <Cell id={f} area disabled={locked} value={inv.buyer.address} onCommit={(v) => edit((x) => ({ ...x, buyer: { ...x.buyer, address: v } }))} />}</Field>
           <Field label="Narration" className="sm:col-span-1 lg:col-span-2">{(f) => <Cell id={f} area disabled={locked} value={inv.notes} onCommit={(v) => edit((x) => ({ ...x, notes: v }))} />}</Field>
           {companyId && <>
@@ -189,7 +191,7 @@ export function InvoiceReview({ id, canEdit, ai }: { id: string; canEdit: boolea
       <ul className="mb-5 max-h-80 divide-y divide-line overflow-auto border-y border-line">{guesses.map((g) => { const [a, b] = guessLabel(g); return <li key={g} className="py-2"><span className="block text-sm text-mute">{a}</span><span className="font-semibold">{b}</span></li>; })}</ul>
       <div className="flex justify-end gap-2"><Button onClick={() => setAsk(null)}>Go back</Button><Button look="primary" onClick={() => post()}>Post to Tally</Button></div></Dialog>}
     {ask === "duplicate" && <Dialog title="Post a second voucher?" onClose={() => setAsk(null)}><p className="mb-5">{problem?.message ?? d.postError?.message} Posting now creates another voucher with the same PI number.</p><div className="flex justify-end gap-2"><Button onClick={() => setAsk(null)}>Don't post</Button><Button look="danger" onClick={() => post(true)}>Post second voucher</Button></div></Dialog>}
-    {ask === "discard" && <Dialog title="Discard this invoice?" onClose={() => setAsk(null)}><p className="mb-5">It leaves the list. The same PDF can be uploaded again later. Nothing changes in Tally.</p><div className="flex justify-end gap-2"><Button onClick={() => setAsk(null)}>Keep</Button><Button look="danger" onClick={() => act("discard", async () => { await api(`/api/invoices/${id}`, { method: "DELETE" }); router.push("/"); })}>Discard</Button></div></Dialog>}
+    {ask === "delete" && <DeleteInvoice invoice={{ id, status: d.status, piNumber: inv.piNumber, fileName: d.fileName }} onClose={() => setAsk(null)} onDone={() => router.push("/")} />}
     {ask === "reopen" && <Dialog title="Reopen this invoice?" onClose={() => setAsk(null)}><p className="mb-5">Do this after deleting or cancelling the voucher in Tally. Reopening doesn't change anything in Tally.</p><div className="flex justify-end gap-2"><Button onClick={() => setAsk(null)}>Cancel</Button><Button look="primary" onClick={() => act("reopen", () => api(`/api/invoices/${id}/reopen`, { method: "POST" }))}>Reopen</Button></div></Dialog>}
   </>;
 }

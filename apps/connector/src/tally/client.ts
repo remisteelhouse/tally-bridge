@@ -1,4 +1,4 @@
-import type { JobError, TallyCompany } from "@tally-bridge/shared";
+import { isValidGstin, type JobError, type TallyCompany } from "@tally-bridge/shared";
 import http from "node:http";
 import { collectionRequest, deep, list, parseXml, text, unescape, type Node } from "./xml";
 
@@ -99,6 +99,18 @@ export class TallyClient {
   async companies(timeoutMs = 10_000): Promise<TallyCompany[]> {
     const rows = await this.collection({ id: "Companies", type: "Company", fetch: ["Name", "Guid"] }, "COMPANY", timeoutMs);
     return rows.map((r) => ({ name: nameOf(r), guid: text(r.GUID) })).filter((c) => c.name);
+  }
+
+  /** GSTIN and state of one open company. Best effort: older Tally versions keep them elsewhere, and people can type them. */
+  async details(company: string): Promise<{ gstin?: string; state?: string }> {
+    const quiet = (p: Promise<Node[]>) => p.catch((e) => { if (e instanceof BridgeError && !e.retryable) return []; throw e; });
+    const own = (await quiet(this.collection({ id: "CompanyDetails", type: "Company", fetch: ["Name", "StateName", "GSTIN"], company }, "COMPANY", 15_000))).filter((r) => nameOf(r) === company);
+    // TallyPrime 3 and later keep GST registrations as tax units.
+    const units = await quiet(this.collection({ id: "GSTRegistrations", type: "TaxUnit", fetch: ["Name", "StateName", "GSTRegNumber"], company }, "TAXUNIT", 15_000));
+    const gstins = new Set([...deep(own, "GSTIN"), ...deep(units, "GSTREGNUMBER"), ...deep(units, "GSTIN")].map((g) => g.toUpperCase()).filter(isValidGstin));
+    const state = deep(own, "STATENAME")[0] ?? (units.length === 1 ? deep(units, "STATENAME")[0] : undefined);
+    // A company registered in several states has no single answer.
+    return { ...(gstins.size === 1 ? { gstin: [...gstins][0]! } : {}), ...(state ? { state } : {}) };
   }
 
   /** Makes sure the right company is open: importing into the wrong one would be far worse than failing. */

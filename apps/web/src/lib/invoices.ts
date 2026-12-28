@@ -1,5 +1,5 @@
 import { companies, connectors, db, invoiceFiles, invoices, jobs, masters, memories, type Tx } from "@/db";
-import { emptyMapping, PI_LIMIT, type PiList, type TrackedPi, type InvoiceData, type Mapping, type Master } from "@tally-bridge/shared";
+import { emptyMapping, firmName, normalizeParty, PI_LIMIT, type PiList, type TrackedPi, type InvoiceData, type Mapping, type Master } from "@tally-bridge/shared";
 import { and, count, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import type { SessionUser } from "./auth";
 import { sha256 } from "./auth";
@@ -37,14 +37,38 @@ export async function refreshOpenInvoices(companyId: string) {
   }
 }
 
+const firmKey = (s: string) => normalizeParty(firmName(s));
 async function companyFor(d: InvoiceData): Promise<string | null> {
   const all = await db.select({ id: companies.id, name: companies.name, gstin: companies.gstin }).from(companies);
-  const name = d.seller.name.trim().toLowerCase();
+  const name = firmKey(d.seller.name);
   const byGstin = d.seller.gstin ? all.filter((c) => c.gstin === d.seller.gstin) : [];
   if (byGstin.length === 1) return byGstin[0]!.id;
   // Two firms of one owner can share a GSTIN; the letterhead then decides.
-  const byName = (byGstin.length ? byGstin : all).filter((c) => c.name.trim().toLowerCase() === name);
-  return byName.length === 1 ? byName[0]!.id : null;
+  const byName = (byGstin.length ? byGstin : all).filter((c) => !!name && firmKey(c.name) === name);
+  if (byName.length === 1) return byName[0]!.id;
+  // Chosen by hand before for this very letterhead and GSTIN: the same again.
+  if (!d.seller.gstin || !name) return null;
+  const before = await db.selectDistinct({ id: invoices.companyId, seller: sql<string>`${invoices.data}->'seller'->>'name'` }).from(invoices).where(and(sql`${invoices.data}->'seller'->>'gstin' = ${d.seller.gstin}`, sql`${invoices.companyId} is not null`, ne(invoices.status, "discarded")));
+  const ids = new Set(before.filter((b) => firmKey(b.seller) === name).map((b) => b.id));
+  return ids.size === 1 ? [...ids][0]! : null;
+}
+/** Invoices without a company that clearly belong to one: it was added, or filled in, after they were uploaded. */
+export async function adoptInvoices() {
+  const homeless = await db.select({ id: invoices.id, version: invoices.version, status: invoices.status, data: invoices.data }).from(invoices).where(and(isNull(invoices.companyId), ne(invoices.status, "discarded"))).orderBy(desc(invoices.createdAt)).limit(500);
+  const touched = new Set<string>();
+  for (const i of homeless) {
+    const companyId = await companyFor(i.data);
+    if (!companyId) continue;
+    await db.update(invoices).set({ companyId, version: i.version + 1, updatedAt: new Date(), ...(i.status === "posted" ? {} : { mapping: emptyMapping() }) }).where(and(eq(invoices.id, i.id), eq(invoices.version, i.version), isNull(invoices.companyId)));
+    touched.add(companyId);
+  }
+  for (const id of touched) await refreshOpenInvoices(id);
+}
+/** What an uploaded invoice says about the firm that issued it. */
+export async function sellerOnInvoice(firm: string): Promise<InvoiceData["seller"] | null> {
+  const rows = await db.select({ data: invoices.data }).from(invoices).where(and(isNull(invoices.companyId), ne(invoices.status, "discarded"))).orderBy(desc(invoices.createdAt)).limit(200);
+  const same = rows.map((r) => r.data.seller).filter((s) => firmKey(s.name) === firmKey(firm));
+  return same.find((s) => s.gstin) ?? same[0] ?? null;
 }
 
 export async function uploadInvoice(file: File, user: SessionUser): Promise<{ id: string; existing: boolean }> {
@@ -180,11 +204,16 @@ export async function reopenInvoice(id: string, user: SessionUser) {
     await audit(tx, user, "invoice.reopened", id);
   });
 }
-export async function discardInvoice(id: string, user: SessionUser) {
+/** For good, with its PDF. The voucher in Tally, if there is one, stays: a second posting would still be caught there by its PI number. */
+export async function deleteInvoice(id: string, user: SessionUser) {
   await db.transaction(async (tx) => {
-    const done = await tx.update(invoices).set({ status: "discarded", version: sql`${invoices.version} + 1`, updatedAt: new Date() }).where(and(eq(invoices.id, id), inArray(invoices.status, EDITABLE))).returning({ id: invoices.id });
-    if (!done.length) throw new HttpError(409, "This invoice can't be discarded now.", "LOCKED");
-    await audit(tx, user, "invoice.discarded", id);
+    const [i] = await tx.select().from(invoices).where(eq(invoices.id, id)).for("update");
+    if (!i) throw new HttpError(404, "This invoice doesn't exist.");
+    if (i.status === "posting") throw new HttpError(409, "This invoice is on its way to Tally. Cancel the posting or wait for the result, then delete it.", "LOCKED");
+    if (i.status === "posted" && user.role !== "admin") throw new HttpError(403, "Only an administrator can delete an invoice that is in Tally.");
+    await tx.delete(jobs).where(eq(jobs.invoiceId, id));
+    await tx.delete(invoices).where(eq(invoices.id, id));
+    await audit(tx, user, "invoice.deleted", id, { piNumber: i.piNumber || i.fileName, status: i.status, total: i.grandTotal, voucherNumber: i.tally?.voucherNumber });
   });
 }
 export async function rereadInvoice(id: string, version: number, user: SessionUser) {

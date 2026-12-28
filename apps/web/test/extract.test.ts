@@ -36,7 +36,7 @@ describe("reading the text of a PDF", () => {
 });
 
 describe("AI reading", () => {
-  const answer = { sellerName: "ACME", sellerGstin: "24AAEPB8695G1ZN", buyerName: "B", buyerAddress: "Pune", buyerGstin: "", piNumber: "9", date: "2026-12-01", placeOfSupply: "Maharashtra", reference: "",
+  const answer = { sellerName: "ACME", sellerGstin: "24ABCDE1234F1Z6", buyerName: "B", buyerAddress: "Pune", buyerGstin: "", piNumber: "9", date: "2026-12-01", placeOfSupply: "Maharashtra", reference: "",
     lines: [{ description: "Plate", hsn: "7208", qty: "1,000", unit: "Kg", rate: "50.00", amount: "50,000.00" }], charges: [], taxes: [{ kind: "IGST", ratePercent: "18", amount: "9,000.00" }], taxableValue: "50,000.00", roundOff: "0", grandTotal: "59,000.00" };
   const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
   const said = (a: unknown) => reply({ candidates: [{ content: { parts: [{ text: JSON.stringify(a) }] } }] });

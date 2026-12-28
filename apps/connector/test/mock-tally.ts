@@ -8,13 +8,13 @@ import { deep, esc, list, parseXml, text, type Node } from "../src/tally/xml";
  */
 type Voucher = { guid: string; id: number; date: string; number: string; type: string; ref: string; party: string; amount: string; alt: string; optional: boolean; xml: Node };
 type M = { name: string; parent?: string; [k: string]: string | undefined };
-type Company = { guid: string; groups: M[]; ledgers: M[]; stockGroups: M[]; items: M[]; units: M[]; godowns: M[]; types: M[]; vouchers: Voucher[] };
+type Company = { guid: string; gstin: string; state: string; groups: M[]; ledgers: M[]; stockGroups: M[]; items: M[]; units: M[]; godowns: M[]; types: M[]; vouchers: Voucher[] };
 type Fault = "none" | "drop-after-save" | "drop-before-save" | "silent-refusal";
 
-function books(prefix: string): Company {
+function books(prefix: string, gstin: string, state: string): Company {
   const names = (xs: string[], parent = "") => xs.map((name) => ({ name, parent }));
   return {
-    guid: `${prefix}-company-guid`,
+    guid: `${prefix}-company-guid`, gstin, state,
     groups: [...names(["Sundry Debtors"], "Current Assets"), ...names(["Current Assets", "Sales Accounts", "Indirect Expenses", "Indirect Incomes"], "&#4; Primary"), ...names(["Duties & Taxes"], "Current Liabilities"), { name: "Steel Customers", parent: "Sundry Debtors" }],
     ledgers: [
       { name: "Sales GST Interstate", parent: "Sales Accounts" }, { name: "Sales GST Local", parent: "Sales Accounts" },
@@ -36,7 +36,7 @@ function books(prefix: string): Company {
 }
 
 export class MockTally {
-  companies = new Map<string, Company>([["Raymond Steel Centre", books("raymond")], ["Remi Steel", books("remi")]]);
+  companies = new Map<string, Company>([["Raymond Steel Centre", books("raymond", "24ABCDE1234F1Z6", "Gujarat")], ["Remi Steel", books("remi", "", "Maharashtra")]]);
   fault: Fault = "none";
   imports: string[] = [];
   private seq = 100;
@@ -67,7 +67,8 @@ export class MockTally {
   private export(root: Node, c?: Company): string {
     const type = deep(root, "TYPE").at(-1)!.toUpperCase();
     const wrap = (rows: string) => `<ENVELOPE><HEADER><VERSION>1</VERSION><STATUS>1</STATUS></HEADER><BODY><DESC></DESC><DATA><COLLECTION>${rows}</COLLECTION></DATA></BODY></ENVELOPE>`;
-    if (type === "COMPANY") return wrap([...this.companies].map(([n, x]) => `<COMPANY NAME="${esc(n)}"><GUID TYPE="String">${x.guid}</GUID></COMPANY>`).join(""));
+    if (type === "COMPANY") return wrap([...this.companies].map(([n, x]) => `<COMPANY NAME="${esc(n)}"><GUID TYPE="String">${x.guid}</GUID>${deep(root, "FETCH")[0]?.includes("StateName") ? `<STATENAME>${x.state}</STATENAME>` : ""}</COMPANY>`).join(""));
+    if (type === "TAXUNIT") return wrap(c!.gstin ? `<TAXUNIT NAME="${c!.state} Registration"><GSTREGNUMBER>${c!.gstin}</GSTREGNUMBER></TAXUNIT>` : "");
     if (type === "VOUCHER") {
       const filter = deep(root, "SYSTEM")[0] ?? "";
       const ref = filter.match(/\$Reference:"(.*)"/)?.[1], id = filter.match(/\$MasterId = (\d+)/)?.[1];

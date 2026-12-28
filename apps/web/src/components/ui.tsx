@@ -1,6 +1,6 @@
 "use client";
 import type { InvoiceStatus } from "@/db/schema";
-import { useEffect, useId, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 
 const LOOK = {
   primary: "bg-navy text-white hover:bg-navy-deep border-navy disabled:bg-field disabled:border-field",
@@ -34,6 +34,13 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
   return <dialog ref={ref} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); onClose(); }} className="m-auto w-full max-w-lg rounded-md border border-line bg-white p-0 text-ink backdrop:bg-ink/40">
     <div className="p-5"><h2 id={id} className="mb-4 text-lg font-semibold">{title}</h2>{children}</div>
   </dialog>;
+}
+/** Asks before something that can't be undone, and stays open to say why when it didn't work. */
+export function Confirm({ title, action, children, onConfirm, onClose }: { title: string; action: string; children: ReactNode; onConfirm: () => Promise<void>; onClose: () => void }) {
+  const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const go = async () => { setBusy(true); setError(""); try { await onConfirm(); } catch (e) { setError((e as Error).message); setBusy(false); } };
+  return <Dialog title={title} onClose={onClose}><div className="grid gap-4">{children}{error && <Notice tone="bad">{error}</Notice>}
+    <div className="flex justify-end gap-2"><Button onClick={onClose}>Keep</Button><Button look="danger" disabled={busy} onClick={go}>{busy ? "Deleting" : action}</Button></div></div></Dialog>;
 }
 export const PageTitle = ({ children, action }: { children: ReactNode; action?: ReactNode }) => <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-semibold">{children}</h1>{action}</div>;
 export const Loading = () => <p className="py-10 text-center text-mute" role="status">Loading</p>;

@@ -4,5 +4,5 @@ import { requireUser } from "@/lib/session";
 export const metadata = { title: "Invoice" };
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
   const u = await requireUser();
-  return <InvoiceReview id={(await params).id} canEdit={u.role !== "viewer"} ai={aiConfigured()} />;
+  return <InvoiceReview id={(await params).id} canEdit={u.role !== "viewer"} admin={u.role === "admin"} ai={aiConfigured()} />;
 }

@@ -46,15 +46,15 @@ Run `docker compose up -d --build`. Tables are created and updated at start. Run
 ## Set up the Tally computer
 
 1. In TallyPrime: F1 (Help) → Settings → Connectivity → Client/Server configuration. Set *TallyPrime acts as* to **Both** and the port to **9000**, then restart Tally.
-2. Download **TallyBridge-Setup** from the newest green run under *Actions* on GitHub, unzip it, and double-click `TallyBridge-Setup.exe`. It needs no administrator rights and nothing else installed, asks no questions, and opens by itself.
-3. The installer isn't signed, so Windows may say it "protected your PC": choose *More info*, then *Run anyway*. A code-signing certificate removes this.
+2. Download **TallyBridge** from the newest green run under *Actions* on GitHub and unzip it. Put `TallyBridge.exe` where it can stay, such as the desktop, and double-click it. There is nothing to install and no administrator rights are needed. It unpacks itself first, so it takes some seconds to open.
+3. The file isn't signed, so Windows may say it "protected your PC" the first time: choose *More info*, then *Run anyway*. A code-signing certificate removes this.
 4. In the web app: Connectors → Add connector. Paste the token in TallyBridge under Settings.
 
-TallyBridge opens from its desktop icon and with Windows. Closing the window leaves it working next to the clock; right-click that icon to quit. To update, run the newer installer over the old one. Uninstalling keeps its records in `%LOCALAPPDATA%\TallyBridge`, because they prevent duplicate vouchers after a reinstall.
+TallyBridge also opens with Windows; that can be switched off in Settings. Closing the window leaves it working next to the clock; right-click that icon to quit. To update, quit it and replace the file. Its settings and records are in `%LOCALAPPDATA%\TallyBridge`: keep them, because the records prevent duplicate vouchers.
 
-If you installed the earlier PowerShell version, open Task Scheduler and delete *TallyBridge Connector*, then restart the computer.
+If you used the earlier installer, quit TallyBridge and uninstall it from Windows Settings → Apps. The settings are kept for the portable app. If you used the even earlier PowerShell version, delete *TallyBridge Connector* in Task Scheduler and restart.
 
-Then add each company under Companies, link it to its company in Tally, and choose its voucher type and sales ledgers. Tally must be running with the company open whenever something is posted.
+Then open Companies → Add company and choose the company from the list. Its name, GSTIN and state come from Tally, or from an uploaded invoice when Tally doesn't give the GSTIN. After its ledgers are read, the voucher type and sales ledgers are filled in where only one choice makes sense; check them once. Tally must be running with the company open whenever something is posted.
 
 ### First posts: use a copy of your company
 
@@ -71,10 +71,11 @@ Back up the company, restore it under another name, link to that, and post a few
 - **Matching.** Picks are remembered per company after Tally accepts a voucher. New matches are marked *Suggested* and need a look; sizes must be identical to be suggested as a match.
 - **Optional vouchers.** On by default: posted vouchers don't touch the books until regularised in Tally. Switch it off per company once you trust the results.
 - **No duplicates.** Every posting has its own key, written to disk on the Tally computer before sending. After a crash, a timeout or a lost connection the connector looks in Tally before doing anything. A PI number already in Tally, typed by hand or not, is refused unless you confirm.
-- **Pending and resolved.** TallyBridge lists every PI of its companies. *Pending* covers needs review, ready, sending and failed; *Resolved* means Tally has the voucher, optional ones included. Discarded PIs are in neither. PIs without a company yet show on every connector. Without internet it shows the last list it had.
+- **Pending and resolved.** TallyBridge lists every PI of its companies. *Pending* covers needs review, ready, sending and failed; *Resolved* means Tally has the voucher, optional ones included. PIs without a company yet show on every connector. Without internet it shows the last list it had.
+- **Deleting.** Invoices, companies and connectors can be deleted; nothing in Tally changes. Deleting a company keeps its invoices unless you tick the box, and adding it again finds them. An invoice already in Tally can only be deleted by an administrator. Nothing on its way to Tally can be deleted.
 - **Offline.** Postings wait up to 24 hours for the Tally computer and can be cancelled until it takes them.
 - **Actual weights.** Edit quantity or rate before posting; amounts, GST and round off follow.
 
 ## Tests
 
-`npm test` runs the unit tests. Set `TEST_DATABASE_URL` to an **empty, disposable** database to also run the PDF-to-Tally tests; they wipe it. GitHub also builds the Windows installer on every push, installs it, and posts a voucher through it to a simulated Tally (`apps/connector/test/smoke.ts`).
+`npm test` runs the unit tests. Set `TEST_DATABASE_URL` to an **empty, disposable** database to also run the PDF-to-Tally tests; they wipe it. GitHub also builds the Windows app on every push, runs it, and posts a voucher through it to a simulated Tally (`apps/connector/test/smoke.ts`).

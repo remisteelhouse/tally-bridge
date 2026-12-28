@@ -1,7 +1,7 @@
 import { companies, db, masters, memories } from "@/db";
-import { companyInput, nameTaken, tallyGuidFor } from "@/lib/companies";
+import { companyInput, deleteCompany, nameTaken, tallyGuidFor } from "@/lib/companies";
 import { audit, HttpError, route } from "@/lib/http";
-import { refreshOpenInvoices } from "@/lib/invoices";
+import { adoptInvoices, refreshOpenInvoices } from "@/lib/invoices";
 import { enqueueSync } from "@/lib/jobs";
 import { eq } from "drizzle-orm";
 export const PATCH = route("admin", async ({ req, params, user }) => {
@@ -19,5 +19,7 @@ export const PATCH = route("admin", async ({ req, params, user }) => {
     await audit(tx, user, "company.updated", old.id, { name: input.name, optionalVoucher: input.settings.optionalVoucher, tallyName: input.tallyName });
   }).catch(nameTaken);
   if (input.connectorId && input.tallyName && (otherBooks || !old.mastersSyncedAt || !sameLink)) await enqueueSync({ id: old.id, connectorId: input.connectorId, tallyName: input.tallyName, tallyGuid }, user.id);
+  await adoptInvoices();
   await refreshOpenInvoices(old.id);
 });
+export const DELETE = route("admin", async ({ req, params, user }) => deleteCompany(params.id!, req.nextUrl.searchParams.get("invoices") === "delete", user));

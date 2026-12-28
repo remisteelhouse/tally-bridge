@@ -1,5 +1,6 @@
-import { companies, connectors, db } from "@/db";
+import { connectors, db } from "@/db";
 import { newToken, sha256 } from "@/lib/auth";
+import { deleteConnector } from "@/lib/companies";
 import { audit, HttpError, route } from "@/lib/http";
 import { and, eq, isNull } from "drizzle-orm";
 /** A new token; the old one stops working. */
@@ -10,9 +11,4 @@ export const POST = route("admin", async ({ params, user }) => {
   await audit(db, user, "connector.token_replaced", params.id);
   return { token };
 });
-export const DELETE = route("admin", async ({ params, user }) => {
-  const used = await db.select({ name: companies.name }).from(companies).where(eq(companies.connectorId, params.id!));
-  if (used.length) throw new HttpError(409, `${used.map((u) => u.name).join(", ")} still use this connector. Link them to another one first.`);
-  await db.update(connectors).set({ revokedAt: new Date(), lastSeenAt: null }).where(eq(connectors.id, params.id!));
-  await audit(db, user, "connector.removed", params.id);
-});
+export const DELETE = route("admin", async ({ params, user }) => deleteConnector(params.id!, user));

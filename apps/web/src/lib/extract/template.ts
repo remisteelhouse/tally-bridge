@@ -150,7 +150,7 @@ export function parseTemplate(pages: Item[][]): InvoiceData {
       }
     }
   }
-  // "Ref.: AKR Silo-3 and Screw-3 material" becomes the narration.
+  // "Ref.: material for a job" becomes the narration.
   const ref = pages.flatMap((p) => toRows(p)).map((r) => join(r.items)).map((l) => l.match(/\bref\.?\s*:\s*(.+?)(?:\.?$)/i)?.[1]).find(Boolean);
   inv.notes = [inv.piNumber && `Proforma ${inv.piNumber}`, ref].filter(Boolean).join(". ");
   return inv;

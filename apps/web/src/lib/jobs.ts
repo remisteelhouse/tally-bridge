@@ -2,7 +2,7 @@ import { companies, connectors, db, invoices, jobs, masters, memories, type Tx }
 import { createMasterResultSchema, syncResultSchema, voucherResultSchema, type Job, type JobError, type VoucherPayload } from "@tally-bridge/shared";
 import { and, asc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { audit } from "./errors";
-import { lessons } from "./resolve";
+import { firstSettings, lessons } from "./resolve";
 
 export const ONLINE_WINDOW = 50_000;
 export const isOnline = (c: { lastSeenAt: Date | null; revokedAt: Date | null }) => !c.revokedAt && !!c.lastSeenAt && Date.now() - c.lastSeenAt.getTime() < ONLINE_WINDOW;
@@ -60,7 +60,10 @@ export async function finishJob(connectorId: string, jobId: string, raw: unknown
       if (!list.some((m) => m.kind === "group")) throw new Error("Tally returned no groups; keeping the previous masters");
       await tx.delete(masters).where(eq(masters.companyId, job.companyId));
       for (let n = 0; n < list.length; n += 1000) await tx.insert(masters).values(list.slice(n, n + 1000).map((m) => ({ companyId: job.companyId, kind: m.kind, guid: m.guid, data: m })));
-      await tx.update(companies).set({ mastersSyncedAt: new Date() }).where(eq(companies.id, job.companyId));
+      const [c] = await tx.select().from(companies).where(eq(companies.id, job.companyId)).for("update");
+      // Only until it is set up: later, an empty setting is somebody's choice.
+      const fresh = !!c && (!c.mastersSyncedAt || !c.settings.voucherTypeGuid);
+      await tx.update(companies).set({ mastersSyncedAt: new Date(), ...(fresh ? { settings: firstSettings(c.settings, list) } : {}) }).where(eq(companies.id, job.companyId));
       await tx.update(jobs).set({ status: "succeeded", result: { count: list.length }, error: null, finishedAt: new Date() }).where(eq(jobs.id, jobId));
     });
     return job.companyId;

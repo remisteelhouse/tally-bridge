@@ -1,13 +1,15 @@
-// Runs on Windows in CI: installs the real installer, then lets the installed app post one voucher to a simulated Tally.
+// Runs on Windows in CI: opens the real portable app and lets it post one voucher to a simulated Tally.
 import type { ClientMessage, ServerMessage, TrackedPi, VoucherPayload } from "@tally-bridge/shared";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocketServer } from "ws";
 import { MockTally } from "./mock-tally";
 
 const local = process.env.LOCALAPPDATA!, data = join(local, "TallyBridge"), token = "smoke-test-token-0123456789";
-const setup = "apps/connector/dist/installer/TallyBridge-Setup.exe", exe = join(local, "Programs", "tallybridge", "TallyBridge.exe");
+// A folder with a space, as on many desktops.
+const home = join(process.env.USERPROFILE!, "Desktop", "Tally tools"), exe = join(home, "TallyBridge.exe");
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const check = (ok: unknown, what: string) => { if (!ok) throw new Error(`Failed: ${what}`); console.log(`ok   ${what}`); };
 const ps = (command: string) => execFileSync("powershell", ["-NoProfile", "-Command", command], { encoding: "utf8" }).trim();
@@ -38,38 +40,42 @@ wss.on("connection", (ws, req) => {
   });
 });
 const find = async <T extends ClientMessage["t"]>(t: T, from = 0) => {
-  for (let i = 0; i < 120; i++) { const m = seen.slice(from).find((x) => x.t === t || (t === "result" && x.t === "error")); if (m) return m as Extract<ClientMessage, { t: T }>; await wait(250); }
+  for (let i = 0; i < 240; i++) { const m = seen.slice(from).find((x) => x.t === t || (t === "result" && x.t === "error")); if (m) return m as Extract<ClientMessage, { t: T }>; await wait(250); }
   await Promise.resolve(screenshot("timeout")).catch(() => undefined);
   throw new Error(`The app never sent "${t}"`);
 };
 
 try {
-  execFileSync(setup, ["/S"], { timeout: 180_000 });
-  check(existsSync(exe), `installed to ${exe}`);
-  check(existsSync(join(ps("[Environment]::GetFolderPath('Desktop')"), "TallyBridge.lnk")), "desktop icon");
+  mkdirSync(home, { recursive: true }); copyFileSync("apps/connector/dist/portable/TallyBridge.exe", exe);
+  // What a Windows shutdown leaves behind.
+  const old = join(tmpdir(), "nsq1A2B.tmp"); mkdirSync(join(old, "app"), { recursive: true }); writeFileSync(join(old, "app", "TallyBridge.exe"), ""); utimesSync(old, new Date(0), new Date(0));
+  const began = Date.now();
   const env = { ...process.env, TALLY_BRIDGE_SERVER: `http://localhost:${(wss.address() as { port: number }).port}`, TALLY_BRIDGE_TOKEN: token, TALLY_PORT: String(tallyPort) };
   const start = (e: NodeJS.ProcessEnv) => spawn(exe, [], { env: e, stdio: "ignore", detached: true }).unref();
   start(env);
-  check((await find("hello")).features?.includes("pis"), "connects and asks for the PI list");
+  await wait(2500); screenshot("opening");
+  check((await find("hello")).features?.includes("pis"), `connects and asks for the PI list, ${Math.round((Date.now() - began) / 1000)} seconds after the double-click`);
+  const gstin = () => seen.some((m) => m.t === "status" && m.status.companies[0]?.gstin === "24ABCDE1234F1Z6");
+  for (let i = 0; i < 80 && !gstin(); i++) await wait(250);
+  check(gstin(), "reads the company's GSTIN from Tally");
   const r = await find("result");
   check(r.t === "result", `posts the voucher (${JSON.stringify(r)})`);
   check(tally.company().vouchers.length === 1, "one voucher in Tally");
   await wait(3000); screenshot("window");
   const saved = readFileSync(join(data, "config.json"), "utf8");
   check(saved.includes("sealedToken") && !saved.includes(token), "token is encrypted on disk");
-  check(ps("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run').TallyBridge").includes("--hidden"), "opens with Windows");
-  const running = () => Number(ps("@(Get-CimInstance Win32_Process -Filter \"Name='TallyBridge.exe'\" | Where-Object { $_.CommandLine -notmatch '--type=' }).Count"));
-  start(process.env); await wait(4000);
+  check(ps("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run').TallyBridge").startsWith(`"${exe}"`), "opens with Windows, from the file that was double-clicked");
+  const running = () => Number(ps("@(Get-CimInstance Win32_Process -Filter \"Name='TallyBridge.exe'\" | Where-Object { $_.CommandLine -notmatch '--type=' -and $_.ExecutablePath -match '\\\\app\\\\TallyBridge.exe$' }).Count"));
+  start(process.env); await wait(20_000);
   check(running() === 1, "a second click doesn't start a second copy");
   // Killed mid-life, as by a power cut; then opened with nothing but its own saved settings.
   ps("Stop-Process -Name TallyBridge -Force"); await wait(1000);
   const before = seen.length; start(process.env);
   await find("hello", before); await find("result", before);
   check(tally.company().vouchers.length === 1, "after a crash the same job makes no second voucher");
-  execFileSync(setup, ["/S"], { timeout: 180_000 }); check(existsSync(exe) && existsSync(join(data, "journal.json")), "installs over a running copy and keeps its records");
-  ps("Stop-Process -Name TallyBridge -Force -ErrorAction SilentlyContinue; exit 0"); await wait(1000);
-  execFileSync(join(local, "Programs", "tallybridge", "Uninstall TallyBridge.exe"), ["/S"]); for (let i = 0; i < 60 && existsSync(exe); i++) await wait(500);
-  check(!existsSync(exe) && existsSync(join(data, "journal.json")), "uninstalls and keeps its records");
+  check(!existsSync(old), "clears old temporary folders");
+  check(existsSync(join(data, "journal.json")) && readdirSync(home).length === 1, "keeps its records apart from the file");
+  ps("Stop-Process -Name TallyBridge -Force");
   process.exit(0);
 } catch (e) {
   console.error(e);

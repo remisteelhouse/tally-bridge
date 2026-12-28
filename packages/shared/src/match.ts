@@ -55,6 +55,8 @@ export function confidentGuess(description: string, suggestions: Suggestion[]): 
 }
 
 const COMPANY_NOISE = /\b(m\/s|messrs|pvt|private|ltd|limited|llp|co|company|the)\b/g;
+/** Tally adds the year to a company's name when its books are split: "Raymond Steel (from 1-Apr-2026)", "Remi Steel 2026-27". */
+export const firmName = (s: string) => s.trim().replace(/[\s,–-]*(\(\s*from\b[^)]*\)|\bfrom\s+\d\S*|\(?\s*(f\.?y\.?\s*)?(20)?\d{2}\s*[-–/]\s*(20)?\d{2}\s*\)?)\s*$/i, "").trim() || s.trim();
 export const normalizeParty = (s: string) => s.toLowerCase().replace(COMPANY_NOISE, " ").replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
 
 export function suggestParties(name: string, gstin: string, ledgers: Master[], limit = 5): (Suggestion & { exact: boolean })[] {

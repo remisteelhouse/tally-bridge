@@ -1,13 +1,39 @@
 {
   "appId": "in.tallybridge.connector",
   "productName": "TallyBridge",
-  "directories": { "app": "dist/app", "output": "dist/installer", "buildResources": "assets" },
-  "files": ["**/*"],
+  "directories": {
+    "app": "dist/app",
+    "output": "dist/portable",
+    "buildResources": "assets"
+  },
+  "files": [
+    "**/*"
+  ],
   "asar": true,
   "npmRebuild": false,
   "publish": null,
-  "electronLanguages": ["en-US"],
-  "electronFuses": { "runAsNode": false, "enableNodeOptionsEnvironmentVariable": false, "enableNodeCliInspectArguments": false },
-  "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "assets/icon.png" },
-  "nsis": { "oneClick": true, "perMachine": false, "createDesktopShortcut": "always", "runAfterFinish": true, "deleteAppDataOnUninstall": false, "include": "installer.nsh", "artifactName": "TallyBridge-Setup.${ext}" }
+  "electronLanguages": [
+    "en-US"
+  ],
+  "electronFuses": {
+    "runAsNode": false,
+    "enableNodeOptionsEnvironmentVariable": false,
+    "enableNodeCliInspectArguments": false
+  },
+  "win": {
+    "target": [
+      {
+        "target": "portable",
+        "arch": [
+          "x64"
+        ]
+      }
+    ],
+    "icon": "assets/icon.png"
+  },
+  "portable": {
+    "unpackDirName": false,
+    "splashImage": "assets/splash.bmp",
+    "artifactName": "TallyBridge.${ext}"
+  }
 }

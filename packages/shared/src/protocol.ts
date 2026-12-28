@@ -7,7 +7,11 @@ export const MAX_MESSAGE_BYTES = 64 * 1024 * 1024;
 export const CLOSE = { UNAUTHORIZED: 4001, REPLACED: 4002, IN_USE: 4003, BAD_VERSION: 4004 } as const;
 
 const companyRef = z.object({ name: z.string().min(1), guid: z.string().optional() });
-export const tallyCompanySchema = z.object({ name: z.string(), guid: z.string().default("") });
+export const tallyCompanySchema = z.object({
+  name: z.string(), guid: z.string().default(""),
+  /** From Tally's own company and GST registration details, when it gives them. */
+  gstin: z.string().optional(), state: z.string().optional(),
+});
 export type TallyCompany = z.infer<typeof tallyCompanySchema>;
 
 export const createMasterSchema = z.discriminatedUnion("kind", [

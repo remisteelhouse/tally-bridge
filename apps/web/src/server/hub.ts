@@ -1,5 +1,6 @@
 import { connectors, db } from "@/db";
 import { sha256 } from "@/lib/auth";
+import { learnFromTally } from "@/lib/companies";
 import { refreshOpenInvoices, trackedPis } from "@/lib/invoices";
 import { claimNext, failJob, finishJob, requeueSent, sweep } from "@/lib/jobs";
 import { clientMessageSchema, CLOSE, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, type ServerMessage } from "@tally-bridge/shared";
@@ -73,7 +74,10 @@ export class Hub {
       if (m.features?.includes("pis")) { c.pis = ""; await this.sharePis(c); }
       say("info", "Connector connected", { name: c.name, hostname: m.hostname });
     } else if (this.live.get(c.id) !== c) return;
-    else if (m.t === "status") await db.update(connectors).set({ status: m.status, lastSeenAt: new Date() }).where(eq(connectors.id, c.id));
+    else if (m.t === "status") {
+      await db.update(connectors).set({ status: m.status, lastSeenAt: new Date() }).where(eq(connectors.id, c.id));
+      await learnFromTally(c.id, m.status);
+    }
     else {
       c.busy = false;
       if (m.t === "error") await failJob(m.jobId, m.error, c.id);

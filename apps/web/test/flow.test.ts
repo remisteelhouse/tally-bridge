@@ -19,6 +19,7 @@ const { db, closeDb, users, companies, connectors, invoices, jobs, masters } = a
 const { sha256 } = await import("@/lib/auth");
 const lib = await import("@/lib/invoices");
 const { sweep, enqueueSync } = await import("@/lib/jobs");
+const co = await import("@/lib/companies");
 const { Hub } = await import("@/server/hub");
 
 describe.skipIf(!url)("from PDF to Tally", () => {
@@ -172,7 +173,7 @@ describe.skipIf(!url)("from PDF to Tally", () => {
     await post(id); await until(id, "posted");
     await seen(id, [undefined, (await lib.getInvoice(id)).tally!.voucherNumber]);
     await lib.reopenInvoice(id, user); await seen(id, ["ready", undefined].map((s) => s && expect.stringMatching(/needs_review|ready/)));
-    await lib.discardInvoice(id, user); await seen(id, [undefined, undefined]);
+    await lib.deleteInvoice(id, user); await seen(id, [undefined, undefined]);
     // One nobody has given a company yet is pending too; other computers' PIs are not shown.
     await lib.reopenInvoice(second, user);
     await db.update(invoices).set({ companyId: null, status: "needs_review" }).where(eq(invoices.id, second));
@@ -190,5 +191,64 @@ describe.skipIf(!url)("from PDF to Tally", () => {
     await vi.waitFor(async () => expect((await db.select().from(jobs).where(eq(jobs.type, "sync_masters"))).some((j) => j.status === "failed")).toBe(true), { timeout: 8000 });
     expect((await db.select().from(masters)).length).toBe(count);
     tally.company().groups = groups;
+  });
+
+  const admin = () => ({ ...user, role: "admin" as const });
+  const company = async (id: string) => (await co.listCompanies()).find((c) => c.id === id);
+  it("deletes an invoice for good, but not on its way to Tally, nor from Tally's side", async () => {
+    await bridge.stop();
+    const id = (await lib.uploadInvoice(pdf("igst", ["copy", "9"]), user)).id;
+    await rename(id, "ASC/PI/2026-27/109"); await post(id);
+    await expect(lib.deleteInvoice(id, admin())).rejects.toMatchObject({ code: "LOCKED" });
+    await expect(co.deleteCompany(companyId, true, admin())).rejects.toMatchObject({ code: "LOCKED" });
+    await expect(co.deleteConnector(connectorId, admin())).rejects.toMatchObject({ code: "LOCKED" });
+    bridge = start(); await until(id, "posted");
+    const vouchers = tally.company().vouchers.length;
+    await expect(lib.deleteInvoice(id, user)).rejects.toMatchObject({ status: 403 });
+    await lib.deleteInvoice(id, admin());
+    await expect(lib.getInvoice(id)).rejects.toMatchObject({ status: 404 });
+    expect(await db.select().from(jobs).where(eq(jobs.invoiceId, id))).toHaveLength(0);
+    expect(tally.company().vouchers).toHaveLength(vouchers);
+    // Uploaded once more, Tally itself still knows the PI number.
+    const again = (await lib.uploadInvoice(pdf("igst", ["copy", "9"]), user)).id;
+    await rename(again, "ASC/PI/2026-27/109"); await post(again); await until(again, "failed");
+    expect((await lib.getInvoice(again)).postError).toMatchObject({ code: "DUPLICATE" });
+  });
+  it("keeps companies and invoices when the connector is deleted, and links them to the next one", async () => {
+    await co.deleteConnector(connectorId, admin());
+    await bridge.stop();
+    expect(await company(companyId)).toMatchObject({ connectorId: null, tallyName: "Raymond Steel Centre" });
+    await db.update(companies).set({ tallyGuid: "raymond-company-guid" });
+    connectorId = (await db.insert(connectors).values({ name: "New PC", tokenHash: sha256(token) }).returning())[0]!.id;
+    bridge = start();
+    await vi.waitFor(async () => expect((await company(companyId))!.connectorId).toBe(connectorId), { timeout: 8000 });
+  });
+  it("adds a company from Tally by choosing it, and finds its invoices", async () => {
+    const mine = (await db.select().from(invoices).where(eq(invoices.companyId, companyId))).map((i) => i.id), posted = (await db.select().from(invoices).where(eq(invoices.status, "posted"))).length;
+    expect(mine.length).toBeGreaterThan(3);
+    await co.deleteCompany(companyId, false, admin());
+    expect((await db.select().from(invoices).where(eq(invoices.status, "posted"))).length).toBe(posted);
+    expect((await db.select().from(masters)).length).toBe(0);
+    await vi.waitFor(async () => expect((await db.select().from(connectors).where(eq(connectors.id, connectorId)))[0]!.status?.companies[0]?.gstin).toBeTruthy(), { timeout: 8000 });
+    // The fixtures are from Acme, so make this Tally company Acme.
+    const known = (await db.select().from(connectors).where(eq(connectors.id, connectorId)))[0]!.status!;
+    await db.update(connectors).set({ status: { ...known, companies: known.companies.map((c) => (c.name === "Raymond Steel Centre" ? { ...c, gstin: "24AAPFU0939F1Z1" } : c)) } }).where(eq(connectors.id, connectorId));
+    companyId = await co.addFromTally(connectorId, "Raymond Steel Centre", admin());
+    expect(await company(companyId)).toMatchObject({ name: "Raymond Steel Centre", gstin: "24AAPFU0939F1Z1", stateCode: "24", invoiceCount: expect.any(Number) });
+    expect(new Set((await db.select().from(invoices).where(eq(invoices.companyId, companyId))).map((i) => i.id))).toEqual(new Set([...mine, second]));
+    await vi.waitFor(async () => expect((await company(companyId))!.settings.voucherTypeGuid).toBeTruthy(), { timeout: 8000 });
+    expect((await company(companyId))!.settings).toMatchObject({ voucherTypeGuid: await guid("Sales"), salesInterGuid: await guid("Sales GST Interstate"), salesIntraGuid: await guid("Sales GST Local"), roundOffGuid: await guid("Round Off"), optionalVoucher: true });
+    expect(await co.addFromTally(connectorId, "Raymond Steel Centre", admin())).toBe(companyId);
+    await expect(co.addFromTally(connectorId, "Nobody", admin())).rejects.toMatchObject({ status: 404 });
+  });
+  it("takes the GSTIN from an uploaded invoice when Tally doesn't give it, and asks for the state when nobody knows", async () => {
+    const known = (await db.select().from(connectors).where(eq(connectors.id, connectorId)))[0]!.status!;
+    await db.update(connectors).set({ status: { ...known, companies: [{ name: "Acme Steel Centre (from 1-Apr-2026)", guid: "acme" }, { name: "Nowhere Traders", guid: "nw" }] } }).where(eq(connectors.id, connectorId));
+    await co.deleteCompany(companyId, false, admin());
+    const id = await co.addFromTally(connectorId, "Acme Steel Centre (from 1-Apr-2026)", admin());
+    expect(await company(id)).toMatchObject({ name: "Acme Steel Centre", gstin: "24AAPFU0939F1Z1", stateCode: "24" });
+    await expect(co.addFromTally(connectorId, "Nowhere Traders", admin())).rejects.toMatchObject({ code: "NEEDS_STATE", extra: { name: "Nowhere Traders" } });
+    await co.deleteCompany(id, true, admin());
+    expect(await db.select().from(invoices)).toHaveLength(0);
   });
 });

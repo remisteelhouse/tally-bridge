@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { confidentGuess, emptyInvoice, findStateCode, formatINR, isValidGstin, normalizeText, parseAmount, recalculate, suggestItems, suggestParties, todayIST, unitFactor, validateInvoice, financialYear, type InvoiceData, type Master } from "../src";
+import { firmName, confidentGuess, emptyInvoice, findStateCode, formatINR, isValidGstin, normalizeText, parseAmount, recalculate, suggestItems, suggestParties, todayIST, unitFactor, validateInvoice, financialYear, type InvoiceData, type Master } from "../src";
 
 const codes = (i: InvoiceData, sev = "error") => validateInvoice(i, "2026-12-22").filter((x) => x.severity === sev).map((x) => x.code);
-const good = (): InvoiceData => recalculate({ ...emptyInvoice(), seller: { name: "A", gstin: "24AAEPB8695G1ZN" }, buyer: { name: "B", address: "", gstin: "" }, piNumber: "1", date: "2026-12-21", placeOfSupply: "27",
+const good = (): InvoiceData => recalculate({ ...emptyInvoice(), seller: { name: "A", gstin: "24ABCDE1234F1Z6" }, buyer: { name: "B", address: "", gstin: "" }, piNumber: "1", date: "2026-12-21", placeOfSupply: "27",
   lines: [{ id: "l1", description: "Plate", hsn: "7208", qty: "3857.49", unit: "Kg", rate: "66.5", amount: "256523.08" }], taxes: [{ kind: "IGST", rate: "18", amount: "0" }] });
 
 describe("numbers", () => {
@@ -11,7 +11,7 @@ describe("numbers", () => {
   it("converts only within a dimension", () => { expect(unitFactor("MT", "Kgs")?.toNumber()).toBe(1000); expect(unitFactor("Kg.", "KGS")?.toNumber()).toBe(1); expect(unitFactor("Mtr", "Kgs")).toBeNull(); expect(unitFactor("Coil", "coil")?.toNumber()).toBe(1); });
 });
 describe("GST", () => {
-  it("checks the GSTIN check digit", () => { expect(isValidGstin("24AAEPB8695G1ZN")).toBe(true); expect(isValidGstin("24AAEPB8695G1ZM")).toBe(false); });
+  it("checks the GSTIN check digit", () => { expect(isValidGstin("24ABCDE1234F1Z6")).toBe(true); expect(isValidGstin("24ABCDE1234F1Z7")).toBe(false); });
   it("finds states in free text", () => { expect(findStateCode("Maharashtra (27)")).toBe("27"); expect(findStateCode("Delhi Road, Vapi, Gujarat")).toBe("24"); expect(findStateCode("nowhere")).toBeNull(); });
   it("uses India's date and financial year", () => { expect(todayIST(new Date("2026-03-31T20:00:00Z"))).toBe("2026-04-01"); expect(financialYear("2026-03-31").from).toBe("2025-04-01"); });
 });
@@ -38,7 +38,12 @@ describe("matching", () => {
     expect(confidentGuess(d, suggestItems(d, "7306", [item("MS Square Pipe")]))).toBeNull();
   });
   it("trusts GSTIN over name", () => {
-    const hits = suggestParties("Shree Steel", "27AAPFU0939F1ZV", [ledger("SHREE STEEL PVT LTD", "24AAEPB8695G1ZN"), ledger("Shree Steel Mumbai", "27AAPFU0939F1ZV")]);
+    const hits = suggestParties("Shree Steel", "27AAPFU0939F1ZV", [ledger("SHREE STEEL PVT LTD", "24ABCDE1234F1Z6"), ledger("Shree Steel Mumbai", "27AAPFU0939F1ZV")]);
     expect(hits[0]).toMatchObject({ name: "Shree Steel Mumbai", exact: true }); expect(hits[1]).toMatchObject({ exact: false });
   });
+});
+
+it("drops the year Tally adds to a company's name, and nothing else", () => {
+  for (const n of ["Raymond Steel Centre (from 1-Apr-2026)", "Raymond Steel Centre - (From 1-Apr-26)", "Raymond Steel Centre 2026-27", "Raymond Steel Centre (26-27)", "Raymond Steel Centre F.Y. 2026-2027", " Raymond Steel Centre "]) expect(firmName(n)).toBe("Raymond Steel Centre");
+  for (const n of ["Steel 99", "Remi Steel House", "24 Carat Traders", "2026-27"]) expect(firmName(n)).toBe(n);
 });

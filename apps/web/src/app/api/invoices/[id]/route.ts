@@ -1,5 +1,5 @@
 import { route } from "@/lib/http";
-import { discardInvoice, invoiceDetail, saveInvoice } from "@/lib/invoices";
+import { deleteInvoice, invoiceDetail, saveInvoice } from "@/lib/invoices";
 import { invoiceDataSchema, mappingSchema } from "@tally-bridge/shared";
 import { z } from "zod";
 const patch = z.object({ version: z.number().int(), data: invoiceDataSchema.optional(), mapping: mappingSchema.optional(), companyId: z.uuid().optional() });
@@ -9,4 +9,4 @@ export const PATCH = route("operator", async ({ req, params, user }) => {
   await saveInvoice(params.id!, version, p, user);
   return invoiceDetail(params.id!);
 });
-export const DELETE = route("operator", async ({ params, user }) => discardInvoice(params.id!, user));
+export const DELETE = route("operator", async ({ params, user }) => deleteInvoice(params.id!, user));

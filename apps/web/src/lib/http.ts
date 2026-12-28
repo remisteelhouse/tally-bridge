@@ -1,7 +1,7 @@
 import type { Role } from "@/db";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { HttpError } from "./errors";
+import { HttpError, pgError } from "./errors";
 import { allows, SESSION_COOKIE, userForToken, type SessionUser } from "./auth";
 
 type Ctx = { req: NextRequest; user: SessionUser; params: Record<string, string> };
@@ -18,6 +18,8 @@ export function fail(e: unknown): NextResponse {
   if (e instanceof HttpError) return NextResponse.json({ error: e.message, code: e.code, ...e.extra }, { status: e.status });
   if (e instanceof z.ZodError) return NextResponse.json({ error: e.issues.map((i) => `${i.path.join(".")}: ${i.message}`).slice(0, 3).join("; "), code: "INVALID" }, { status: 400 });
   if (e instanceof SyntaxError) return NextResponse.json({ error: "The request wasn't valid JSON.", code: "INVALID" }, { status: 400 });
+  // Foreign key: what this refers to was deleted a moment ago.
+  if (pgError(e) === "23503") return NextResponse.json({ error: "Something this uses was just deleted. Reload the page.", code: "GONE" }, { status: 409 });
   console.error(JSON.stringify({ level: "error", msg: "Request failed", error: e instanceof Error ? e.stack : String(e) }));
   return NextResponse.json({ error: "Something went wrong on the server. Try again.", code: "INTERNAL" }, { status: 500 });
 }

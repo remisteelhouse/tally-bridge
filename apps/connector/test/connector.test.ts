@@ -87,6 +87,15 @@ describe("posting a voucher", () => {
   });
 });
 
+describe("company details", () => {
+  it("reads GSTIN and state, and does without them when Tally doesn't say", async () => {
+    expect(await client.details("Raymond Steel Centre")).toEqual({ gstin: "24ABCDE1234F1Z6", state: "Gujarat" });
+    expect(await client.details("Remi Steel")).toEqual({ state: "Maharashtra" });
+    tally.company().gstin = "24ABCDE1234F1Z7"; // fails its check digit
+    expect(await client.details("Raymond Steel Centre")).toEqual({ state: "Gujarat" });
+  });
+});
+
 describe("masters", () => {
   it("reads every kind with the details the app needs", async () => {
     const all = await readMasters(client, company);

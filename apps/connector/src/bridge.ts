@@ -34,6 +34,7 @@ export class Bridge {
   private queue: Promise<void> = Promise.resolve();
   private running = new Set<string>();
   private stopped = false;
+  private details = new Map<string, { gstin?: string; state?: string }>();
   status: ConnectorStatus = { tallyReachable: false, companies: [], error: null };
   private current: Link = { state: "unconfigured", detail: "" };
   get link() { return this.current; }
@@ -66,7 +67,7 @@ export class Bridge {
 
   async refreshStatus(): Promise<ConnectorStatus> {
     const was = JSON.stringify(this.status);
-    try { this.status = { tallyReachable: true, companies: await this.tally.companies(), error: null }; }
+    try { this.status = { tallyReachable: true, companies: await this.companies(), error: null }; }
     catch (e) { this.status = { tallyReachable: false, companies: [], error: e instanceof Error ? e.message : String(e) }; }
     if (JSON.stringify(this.status) !== was) {
       log.info(this.status.tallyReachable ? `Tally is reachable. Open companies: ${this.status.companies.map((c) => c.name).join(", ") || "none"}` : this.status.error ?? "Tally is not reachable");
@@ -74,6 +75,16 @@ export class Bridge {
       this.onChange();
     }
     return this.status;
+  }
+
+  private async companies() {
+    const open = await this.tally.companies();
+    // Read once per company: they hardly ever change, and Tally is somebody's working program.
+    for (const c of open) {
+      const key = c.guid || c.name;
+      if (!this.details.has(key)) this.details.set(key, await this.tally.details(c.name).catch((e) => { log.warn(`Details of ${c.name} couldn't be read: ${String(e)}`); return {}; }));
+    }
+    return open.map((c) => ({ ...c, ...this.details.get(c.guid || c.name) }));
   }
 
   private send(msg: ClientMessage): boolean {

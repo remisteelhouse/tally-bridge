@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, powerMonitor, safeStorage, shell, Tray } from "electron";
-import { join } from "node:path";
+import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
 import tls from "node:tls";
 import { z } from "zod";
 import { settingsSchema, type AppState } from "./api";
@@ -25,6 +26,19 @@ else {
 process.on("unhandledRejection", (e) => log.error(`Unexpected: ${String(e)}`));
 process.on("uncaughtException", (e) => log.error(`Unexpected: ${e.stack ?? String(e)}`));
 
+/** The portable app unpacks itself into a new temp folder each time. Windows shutting down leaves that folder behind; this clears old ones. */
+function clearLeftovers() {
+  if (!app.isPackaged || !process.env.PORTABLE_EXECUTABLE_FILE) return;
+  const temp = app.getPath("temp"), mine = dirname(app.getPath("exe")).toLowerCase();
+  for (const d of readdirSync(temp)) {
+    const dir = join(temp, d), unpacked = join(dir, "app");
+    try {
+      // Young ones may be a second click that is still unpacking.
+      if (/^ns\w+\.tmp$/i.test(d) && unpacked.toLowerCase() !== mine && existsSync(join(unpacked, "TallyBridge.exe")) && Date.now() - statSync(dir).mtimeMs > 3600_000) { rmSync(dir, { recursive: true, force: true }); log.info("Cleared an old temporary folder"); }
+    } catch { /* still in use, or not ours to delete */ }
+  }
+}
+
 function show() {
   if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
 }
@@ -43,7 +57,10 @@ function run() {
   config.save({ ...(serverUrl ? { serverUrl } : {}), ...(token ? { token } : {}), ...(port ? { tallyPort: Number(port) } : {}) });
   const bridge = new Bridge(config, new Journal());
 
-  const autostart = () => { if (app.isPackaged && process.platform === "win32") app.setLoginItemSettings({ openAtLogin: config.value.autostart, name: "TallyBridge", args: ["--hidden"] }); };
+  const autostart = () => { if (app.isPackaged && process.platform === "win32") {
+    // The file that was double-clicked, not the copy unpacked in the temp folder. Written again on every start, so moving the file is fine.
+    app.setLoginItemSettings({ openAtLogin: config.value.autostart, name: "TallyBridge", path: process.env.PORTABLE_EXECUTABLE_FILE ?? process.execPath, args: ["--hidden"] });
+  } };
   autostart();
 
   const state = (): AppState => {
@@ -122,4 +139,5 @@ function run() {
 
   void win.loadFile(asset("index.html"));
   bridge.start(); push();
+  setTimeout(clearLeftovers, 5000);
 }

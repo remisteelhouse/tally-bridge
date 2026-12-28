@@ -1,5 +1,5 @@
 import {
-  buildVoucher, confidentGuess, dec, familyKey, isInterState, isPartyLedger, isSalesLedger, isTaxLedger, normalizeParty, normalizeText, suggestItems, suggestParties, taxKey, tokens, validateInvoice,
+  buildVoucher, confidentGuess, dec, familyKey, isInterState, isPartyLedger, isSalesLedger, isTaxLedger, normalizeParty, normalizeText, suggestItems, suggestParties, taxKey, tokens, validateInvoice, voucherKindOf,
   type CompanySettings, type InvoiceData, type Issue, type Mapping, type Master, type Suggestion, type VoucherPayload,
 } from "@tally-bridge/shared";
 
@@ -80,6 +80,18 @@ export function resolveInvoice(inv: InvoiceData, own: Mapping, company: CompanyI
     issues.unshift({ severity: "error", code: "WRONG_COMPANY", path: "company", message: `This invoice was issued under GSTIN ${inv.seller.gstin}, but ${company.name} is ${company.gstin}.` });
   const blocked = issues.some((i) => i.severity === "error");
   return { mapping, origins, suggestions, issues, payload: blocked ? null : built.payload, ready: !blocked && !!built.payload && !Object.values(origins).includes("guess") };
+}
+
+/** Settings for a company that was only just linked. Fills in what Tally leaves no doubt about; the rest is asked on the invoice. */
+export function firstSettings(s: CompanySettings, list: Master[]): CompanySettings {
+  const only = (ms: Master[]) => (ms.length === 1 ? ms[0]!.guid : null);
+  const types = list.filter((m) => m.kind === "voucher_type" && voucherKindOf(m));
+  const sales = list.filter(isSalesLedger), named = (re: RegExp) => only(sales) ?? only(sales.filter((l) => re.test(l.name)));
+  return { ...s,
+    voucherTypeGuid: s.voucherTypeGuid ?? types.find((m) => m.name.toLowerCase() === "sales")?.guid ?? only(types),
+    salesInterGuid: s.salesInterGuid ?? named(/\binter|igst|\boms\b|out\s*(of|side)/i),
+    salesIntraGuid: s.salesIntraGuid ?? named(/\bintra|\blocal|\bwithin|cgst|sgst/i),
+    roundOffGuid: s.roundOffGuid ?? only(list.filter((m) => m.kind === "ledger" && !isPartyLedger(m) && !isTaxLedger(m) && /\bround/i.test(m.name))) };
 }
 
 /** What to remember once Tally has accepted the voucher. */

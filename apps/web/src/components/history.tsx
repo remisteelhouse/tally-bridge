@@ -3,7 +3,7 @@ import { useApi } from "@/lib/client";
 import { when } from "./ui";
 const TEXT: Record<string, string> = {
   "invoice.uploaded": "Uploaded", "invoice.saved": "Edited", "invoice.post_requested": "Sent to Tally", "invoice.posted": "Saved in Tally", "invoice.post_failed": "Tally posting failed", "invoice.post_cancelled": "Posting cancelled",
-  "invoice.reopened": "Reopened", "invoice.discarded": "Discarded", "invoice.read_again": "Read again with AI", "user.signed_in": "Signed in", "user.created": "User added", "user.updated": "User changed", "user.password_changed": "Password changed",
+  "invoice.reopened": "Reopened", "invoice.discarded": "Discarded", "invoice.deleted": "Invoice deleted", "company.deleted": "Company deleted", "connector.deleted": "Connector deleted", "invoice.read_again": "Read again with AI", "user.signed_in": "Signed in", "user.created": "User added", "user.updated": "User changed", "user.password_changed": "Password changed",
   "company.created": "Company added", "company.updated": "Company changed", "connector.created": "Connector added", "connector.removed": "Connector removed", "connector.token_replaced": "Connector token replaced", "master.created": "Created in Tally",
 };
 export type Entry = { id: number; at: string; who: string; action: string; entityId: string | null; detail: Record<string, unknown> | null };
