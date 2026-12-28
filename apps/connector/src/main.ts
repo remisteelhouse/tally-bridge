@@ -18,7 +18,7 @@ const asset = (name: string) => join(__dirname, name);
 let win: BrowserWindow | null = null, quitting = false;
 
 // Two copies on one computer would fight over Tally: a second click brings the first one forward.
-if (!app.requestSingleInstanceLock()) app.quit();
+if (!app.requestSingleInstanceLock()) app.exit(0);
 else {
   app.on("second-instance", () => show());
   void app.whenReady().then(run).catch((e) => { log.error(`Couldn't start: ${String(e)}`); dialog.showErrorBox("TallyBridge couldn't start", String(e)); app.exit(1); });

@@ -65,9 +65,15 @@ try {
   const saved = readFileSync(join(data, "config.json"), "utf8");
   check(saved.includes("sealedToken") && !saved.includes(token), "token is encrypted on disk");
   check(ps("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run').TallyBridge").startsWith(`"${exe}"`), "opens with Windows, from the file that was double-clicked");
-  const running = () => Number(ps("@(Get-CimInstance Win32_Process -Filter \"Name='TallyBridge.exe'\" | Where-Object { $_.CommandLine -notmatch '--type=' -and $_.ExecutablePath -match '\\\\app\\\\TallyBridge.exe$' }).Count"));
+  // The file that was clicked is only the launcher; the app itself runs from a folder called "app", with helpers started by --type.
+  const processes = () => [JSON.parse(ps("ConvertTo-Json -Compress @(Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'TallyBridge*' } | Select-Object ProcessId, ExecutablePath, CommandLine)")) as { ProcessId: number; ExecutablePath: string | null; CommandLine: string | null }[]].flat();
+  const apps = () => processes().filter((p) => /\\app\\TallyBridge\.exe$/i.test(p.ExecutablePath ?? "") && !p.CommandLine?.includes("--type="));
+  const first = apps().map((p) => p.ProcessId);
   start(process.env); await wait(20_000);
-  check(running() === 1, "a second click doesn't start a second copy");
+  for (let i = 0; i < 20 && apps().length !== 1; i++) await wait(1000);
+  const now = apps().map((p) => p.ProcessId);
+  if (first.length !== 1 || String(now) !== String(first)) console.error(first, JSON.stringify(processes(), null, 1));
+  check(first.length === 1 && String(now) === String(first), "a second click doesn't start a second copy");
   // Killed mid-life, as by a power cut; then opened with nothing but its own saved settings.
   ps("Stop-Process -Name TallyBridge -Force"); await wait(1000);
   const before = seen.length; start(process.env);
